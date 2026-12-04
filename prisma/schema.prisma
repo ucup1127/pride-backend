@@ -71,6 +71,7 @@ model Order {
   transferSenderName String?
   transferReference  String?
   transferDate       DateTime?
+  transferProofUrl   String?
   status             String     @default("pending")
   expiresAt          DateTime?
   paidAt             DateTime?

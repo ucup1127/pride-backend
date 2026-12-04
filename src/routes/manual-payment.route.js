@@ -3,6 +3,7 @@ import * as controller from '../controllers/manual-payment.controller.js';
 import { requireAuth, requireRole } from '../middlewares/auth.js';
 import { validate } from '../middlewares/validate.js';
 import {
+  assignUserPackageSchema,
   createManualOrderSchema,
   refundSchema,
   rejectOrderSchema,
@@ -28,6 +29,8 @@ router.post('/admin/orders/:id/refund', requireAuth, requireRole('admin'), valid
 
 router.get('/admin/users', requireAuth, requireRole('admin'), controller.listAdminUsers);
 router.patch('/admin/users/:id/role', requireAuth, requireRole('admin'), validate(updateUserRoleSchema), controller.updateAdminUserRole);
+router.post('/admin/users/:id/reset-link', requireAuth, requireRole('admin'), controller.createAdminResetLink);
+router.post('/admin/users/:id/package', requireAuth, requireRole('admin'), validate(assignUserPackageSchema), controller.assignAdminUserPackage);
 router.get('/admin/invitations', requireAuth, requireRole('admin'), controller.listAdminInvitations);
 router.get('/admin/payment-settings', requireAuth, requireRole('admin'), controller.getAdminPaymentSettings);
 router.put('/admin/payment-settings', requireAuth, requireRole('admin'), validate(updatePaymentSettingsSchema), controller.updateAdminPaymentSettings);

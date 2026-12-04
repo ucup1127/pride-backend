@@ -13,6 +13,19 @@ export const submitTransferSchema = z.object({
   senderName: z.string().trim().min(2).max(120),
   reference: z.string().trim().min(3).max(120),
   transferDate: z.string().datetime(),
+  proofImageUrl: z
+    .string()
+    .trim()
+    .max(3_000_000, 'Ukuran gambar bukti bayar terlalu besar (maksimal ~2 MB)')
+    .optional()
+    .default('')
+    .refine((value) => !value || IMAGE_URL_REGEX.test(value), {
+      message: 'Bukti pembayaran harus berupa URL atau gambar PNG/JPG/WEBP.',
+    }),
+});
+
+export const assignUserPackageSchema = z.object({
+  plan: z.enum(['basic', 'premium', 'exclusive']),
 });
 
 export const refundSchema = z.object({

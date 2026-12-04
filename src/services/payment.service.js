@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { prisma } from '../config/database.js';
 import { env } from '../config/env.js';
 import { getPlan } from '../config/plans.js';
@@ -111,6 +112,7 @@ function publicOrder(order) {
     transferSenderName: order.transferSenderName,
     transferReference: order.transferReference,
     transferDate: order.transferDate,
+    transferProofUrl: order.transferProofUrl,
     refundAmount: order.refundAmount,
     adminFee: order.adminFee,
     reviewNote: order.reviewNote,
@@ -190,6 +192,7 @@ export async function submitTransfer(userId, orderId, details) {
       transferSenderName: details.senderName,
       transferReference: details.reference,
       transferDate,
+      ...(details.proofImageUrl ? { transferProofUrl: details.proofImageUrl } : {}),
     },
   });
 
@@ -611,4 +614,78 @@ export async function updateAdminPaymentSettings(adminId, data) {
   });
 
   return { ...saved, source: 'database' };
+}
+
+export async function createAdminResetLink(targetUserId) {
+  const user = await prisma.user.findUnique({
+    where: { id: targetUserId },
+    select: { id: true, email: true, name: true },
+  });
+  if (!user) throw error('Pengguna tidak ditemukan', 404);
+
+  const rawToken = randomBytes(32).toString('hex');
+  const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+
+  await prisma.$transaction([
+    prisma.passwordResetToken.deleteMany({
+      where: {
+        userId: user.id,
+        OR: [{ usedAt: { not: null } }, { expiresAt: { lte: new Date() } }],
+      },
+    }),
+    prisma.passwordResetToken.create({
+      data: { userId: user.id, tokenHash, expiresAt },
+    }),
+  ]);
+
+  const frontendOrigin = (env.APP_URL || env.CORS_ORIGIN.split(',')[0] || 'http://localhost:5173')
+    .trim()
+    .replace(/\/+$/, '');
+  const resetUrl = `${frontendOrigin}/reset-sandi?token=${encodeURIComponent(rawToken)}`;
+
+  return {
+    email: user.email,
+    resetUrl,
+    expiresAt,
+  };
+}
+
+export async function assignAdminUserPackage(targetUserId, adminId, planId) {
+  const plan = getPlan(planId);
+  if (!plan) throw error('Paket tidak dikenal', 400);
+
+  const user = await prisma.user.findUnique({ where: { id: targetUserId } });
+  if (!user) throw error('Pengguna tidak ditemukan', 404);
+
+  const activeOrder = await findActivePackageOrder(targetUserId);
+  if (activeOrder) {
+    const updated = await prisma.order.update({
+      where: { id: activeOrder.id },
+      data: {
+        plan: plan.id,
+        amount: plan.amount,
+        reviewedAt: new Date(),
+        reviewedBy: adminId,
+        reviewNote: `Paket diperbarui admin ke ${plan.name}`,
+        ...(plan.durationDays === null ? { expiresAt: null } : {}),
+      },
+    });
+    return publicOrder(updated);
+  }
+
+  const created = await prisma.order.create({
+    data: {
+      userId: targetUserId,
+      plan: plan.id,
+      amount: plan.amount,
+      paymentMethod: 'admin_manual',
+      status: 'paid',
+      paidAt: new Date(),
+      reviewedAt: new Date(),
+      reviewedBy: adminId,
+      reviewNote: `Diaktifkan langsung oleh admin (${plan.name})`,
+    },
+  });
+  return publicOrder(created);
 }

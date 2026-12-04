@@ -172,3 +172,23 @@ export async function updateAdminPaymentSettings(req, res, next) {
     next(error);
   }
 }
+
+export async function createAdminResetLink(req, res, next) {
+  try {
+    return ok(res, await paymentService.createAdminResetLink(req.params.id), 'Tautan reset kata sandi dibuat');
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function assignAdminUserPackage(req, res, next) {
+  try {
+    return ok(
+      res,
+      await paymentService.assignAdminUserPackage(req.params.id, req.user.sub, req.body.plan),
+      'Paket pengguna diperbarui',
+    );
+  } catch (error) {
+    next(error);
+  }
+}
