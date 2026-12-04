@@ -26,3 +26,21 @@ export async function me(req, res, next) {
   try { return ok(res, await authService.getProfile(req.user.sub)); }
   catch (e) { next(e); }
 }
+
+export async function forgotPassword(req, res, next) {
+  try {
+    await authService.requestPasswordReset(req.body.email);
+    return ok(
+      res,
+      { requested: true },
+      'Jika email terdaftar, tautan reset kata sandi telah dikirim ke email Anda.',
+    );
+  } catch (e) { next(e); }
+}
+
+export async function resetPassword(req, res, next) {
+  try {
+    await authService.resetPassword(req.body);
+    return ok(res, { reset: true }, 'Kata sandi berhasil diperbarui. Silakan masuk.');
+  } catch (e) { next(e); }
+}

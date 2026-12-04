@@ -16,6 +16,7 @@ const router = Router();
 router.get('/options', controller.getPaymentOptions);
 router.post('/orders', requireAuth, validate(createManualOrderSchema), controller.createOrder);
 router.get('/orders/:id', requireAuth, controller.getOrder);
+router.post('/orders/:id/cancel', requireAuth, controller.cancelOrder);
 router.post('/orders/:id/transfer', requireAuth, validate(submitTransferSchema), controller.submitTransfer);
 router.get('/access', requireAuth, controller.getAccess);
 

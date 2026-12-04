@@ -1,9 +1,10 @@
 import bcrypt from 'bcryptjs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import { prisma } from '../config/database.js';
 import { env } from '../config/env.js';
+import { sendPasswordResetEmail } from './email.service.js';
 
 const err = (msg, status) => Object.assign(new Error(msg), { status });
 const googleClient = new OAuth2Client();
@@ -21,20 +22,31 @@ function createSession(user) {
   };
 }
 
+function hashToken(rawToken) {
+  return createHash('sha256').update(rawToken).digest('hex');
+}
+
+function resolveFrontendOrigin() {
+  const configured = env.APP_URL || env.CORS_ORIGIN.split(',')[0] || 'http://localhost:5173';
+  return configured.trim().replace(/\/+$/, '');
+}
+
 export async function register({ email, password, name }) {
-  const exists = await prisma.user.findUnique({ where: { email } });
+  const normalizedEmail = email.trim().toLowerCase();
+  const exists = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (exists) throw err('Email sudah terdaftar', 400);
 
   const hash = await bcrypt.hash(password, 10);
   const user = await prisma.user.create({
-    data: { email, password: hash, name },
+    data: { email: normalizedEmail, password: hash, name: name.trim() },
     select: { id: true, email: true, name: true, role: true },
   });
   return createSession(user);
 }
 
 export async function login({ email, password }) {
-  const user = await prisma.user.findUnique({ where: { email } });
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (!user) throw err('Email atau password salah', 401);
 
   const valid = await bcrypt.compare(password, user.password);
@@ -85,4 +97,70 @@ export async function getProfile(id) {
   });
   if (!user) throw err('User tidak ditemukan', 404);
   return user;
+}
+
+export async function requestPasswordReset(email) {
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+    select: { id: true, email: true, name: true },
+  });
+
+  if (!user) {
+    return { sent: true };
+  }
+
+  const rawToken = randomBytes(32).toString('hex');
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+
+  await prisma.$transaction([
+    prisma.passwordResetToken.deleteMany({
+      where: {
+        userId: user.id,
+        OR: [{ usedAt: { not: null } }, { expiresAt: { lte: new Date() } }],
+      },
+    }),
+    prisma.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+      },
+    }),
+  ]);
+
+  const resetUrl = `${resolveFrontendOrigin()}/reset-sandi?token=${encodeURIComponent(rawToken)}`;
+  await sendPasswordResetEmail({
+    to: user.email,
+    name: user.name,
+    resetUrl,
+  });
+
+  return { sent: true };
+}
+
+export async function resetPassword({ token, password }) {
+  const tokenHash = hashToken(token);
+  const record = await prisma.passwordResetToken.findUnique({
+    where: { tokenHash },
+  });
+
+  if (!record || record.usedAt || record.expiresAt <= new Date()) {
+    throw err('Tautan reset kata sandi tidak valid atau sudah kedaluwarsa.', 400);
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: record.userId },
+      data: { password: passwordHash },
+    }),
+    prisma.passwordResetToken.update({
+      where: { id: record.id },
+      data: { usedAt: new Date() },
+    }),
+  ]);
+
+  return { reset: true };
 }

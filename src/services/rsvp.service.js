@@ -20,5 +20,20 @@ export async function list(undanganId) {
 
 export async function create(data) {
   await ensurePublicInvitation(data.undanganId);
-  return prisma.rsvp.create({ data });
+  const message = typeof data.ucapan === 'string' ? data.ucapan.trim() : '';
+
+  return prisma.$transaction(async (tx) => {
+    const rsvp = await tx.rsvp.create({ data });
+    if (message) {
+      await tx.wish.create({
+        data: {
+          undanganId: data.undanganId,
+          nama: data.nama,
+          kehadiran: data.kehadiran,
+          ucapan: message,
+        },
+      });
+    }
+    return rsvp;
+  });
 }

@@ -30,25 +30,37 @@ export async function list(userId, undanganId) {
 
 /** Detail tamu berdasarkan slug (publik) */
 export async function findBySlug(slug) {
+  const includeUndangan = {
+    template: true,
+    order: { select: { plan: true } },
+  };
+  const sanitizeUndangan = (u) => {
+    const { order, ...rest } = u;
+    return { ...rest, plan: order?.plan || 'basic' };
+  };
+
   // 1. Coba cari di tabel Guest (link personal tamu)
   const guest = await prisma.guest.findUnique({
     where: { slug },
     include: {
       undangan: {
-        include: { template: true },
+        include: includeUndangan,
       },
     },
   });
 
   if (guest) {
     ensureInvitationAvailable(guest.undangan);
-    return guest;
+    return {
+      ...guest,
+      undangan: sanitizeUndangan(guest.undangan),
+    };
   }
 
   // 2. Kalau gak ketemu di Guest, coba cari di tabel Undangan (link utama)
   const undangan = await prisma.undangan.findUnique({
     where: { slug },
-    include: { template: true },
+    include: includeUndangan,
   });
 
   if (undangan) {
@@ -56,9 +68,9 @@ export async function findBySlug(slug) {
 
     // Kembalikan format yang mirip Guest, biar frontend gak bingung
     return {
-      nama: '[Nama Tamu]', // Default kalau buka link utama
+      nama: 'Tamu Undangan',
       undanganId: undangan.id,
-      undangan: undangan,
+      undangan: sanitizeUndangan(undangan),
     };
   }
 
@@ -133,22 +145,33 @@ export async function rsvpBySlug({ slug, kehadiran, jumlah, ucapan }) {
   if (!guest) throw err('Tamu tidak ditemukan', 404);
   ensureInvitationAvailable(guest.undangan);
 
-  const updated = await prisma.guest.update({
-    where: { id: guest.id },
-    data: { status: kehadiran, jumlah: jumlah ?? guest.jumlah },
-  });
-
-  if (ucapan) {
-    await prisma.rsvp.create({
-      data: {
-        undanganId: guest.undanganId,
-        nama: guest.nama,
-        kehadiran,
-        jumlah: jumlah ?? guest.jumlah,
-        ucapan,
-      },
+  const message = typeof ucapan === 'string' ? ucapan.trim() : '';
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.guest.update({
+      where: { id: guest.id },
+      data: { status: kehadiran, jumlah: jumlah ?? guest.jumlah },
     });
-  }
 
-  return updated;
+    if (message) {
+      await tx.rsvp.create({
+        data: {
+          undanganId: guest.undanganId,
+          nama: guest.nama,
+          kehadiran,
+          jumlah: jumlah ?? guest.jumlah,
+          ucapan: message,
+        },
+      });
+      await tx.wish.create({
+        data: {
+          undanganId: guest.undanganId,
+          nama: guest.nama,
+          kehadiran,
+          ucapan: message,
+        },
+      });
+    }
+
+    return updated;
+  });
 }

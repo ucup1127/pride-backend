@@ -218,6 +218,21 @@ export async function getOrder(userId, orderId) {
   };
 }
 
+export async function cancelOrder(userId, orderId) {
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!order) throw error('Pesanan tidak ditemukan', 404);
+  if (order.userId !== userId) throw error('Akses ditolak', 403);
+  if (order.status !== 'pending') {
+    throw error('Hanya pesanan yang masih menunggu pembayaran yang dapat dibatalkan.', 409);
+  }
+
+  const updated = await prisma.order.update({
+    where: { id: order.id },
+    data: { status: 'cancelled' },
+  });
+  return publicOrder(updated);
+}
+
 export async function getAccess(userId) {
   const order = await findActivePackageOrder(userId);
   if (!order) return { active: false, package: null, invitationCount: 0 };

@@ -28,6 +28,13 @@ export async function create(userId, data) {
     throw err('Kuota undangan pada paket ini sudah habis.', 403);
   }
 
+  const existingInOrder = await prisma.undangan.count({
+    where: { orderId: order.id },
+  });
+  if (existingInOrder >= plan.invitationLimit) {
+    throw err('Batas jumlah undangan (termasuk draf) pada paket ini sudah tercapai. Edit atau hapus draf yang ada.', 403);
+  }
+
   const slug = data.slug || uniqueSlug(data.judul || 'undangan');
   
   return prisma.undangan.create({

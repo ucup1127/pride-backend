@@ -1,12 +1,33 @@
 import { Router } from 'express';
 import * as authController from '../controllers/auth.controller.js';
 import { requireAuth } from '../middlewares/auth.js';
+import { createRateLimiter } from '../middlewares/rateLimit.js';
 import { validate } from '../middlewares/validate.js';
-import { registerSchema, loginSchema, googleLoginSchema } from '../validators/auth.validator.js';
+import {
+  forgotPasswordSchema,
+  googleLoginSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+} from '../validators/auth.validator.js';
 
 const router = Router();
-router.post('/register', validate(registerSchema), authController.register);
-router.post('/login',    validate(loginSchema),    authController.login);
-router.post('/google',   validate(googleLoginSchema), authController.googleLogin);
-router.get('/me',        requireAuth,              authController.me);
+const authLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 15,
+  message: 'Terlalu banyak percobaan autentikasi. Tunggu 1 menit lalu coba lagi.',
+});
+const resetLimiter = createRateLimiter({
+  windowMs: 5 * 60_000,
+  max: 5,
+  message: 'Terlalu banyak permintaan reset kata sandi. Tunggu beberapa menit.',
+});
+
+router.post('/register', authLimiter, validate(registerSchema), authController.register);
+router.post('/login', authLimiter, validate(loginSchema), authController.login);
+router.post('/google', authLimiter, validate(googleLoginSchema), authController.googleLogin);
+router.post('/forgot-password', resetLimiter, validate(forgotPasswordSchema), authController.forgotPassword);
+router.post('/reset-password', resetLimiter, validate(resetPasswordSchema), authController.resetPassword);
+router.get('/me', requireAuth, authController.me);
+
 export default router;

@@ -49,6 +49,14 @@ export async function getOrder(req, res, next) {
   }
 }
 
+export async function cancelOrder(req, res, next) {
+  try {
+    return ok(res, await paymentService.cancelOrder(req.user.sub, req.params.id), 'Pesanan dibatalkan');
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function getAccess(req, res, next) {
   try {
     return ok(res, await paymentService.getAccess(req.user.sub));
@@ -69,6 +77,7 @@ export async function listAdminOrders(req, res, next) {
       'refunded',
       'expired',
       'rejected',
+      'cancelled',
     ]);
     const status = req.query.status || 'all';
     if (typeof status !== 'string' || !statuses.has(status)) {

@@ -24,7 +24,10 @@ export async function detailPublic(req, res, next) {
   try {
     const undangan = await prisma.undangan.findUnique({
       where: { slug: req.params.slug },
-      include: { template: true }
+      include: {
+        template: true,
+        order: { select: { plan: true } },
+      },
     });
 
     if (!undangan) {
@@ -45,6 +48,7 @@ export async function detailPublic(req, res, next) {
       });
     }
 
-    return ok(res, undangan);
+    const { order, ...rest } = undangan;
+    return ok(res, { ...rest, plan: order?.plan || 'basic' });
   } catch (e) { next(e); }
 }
