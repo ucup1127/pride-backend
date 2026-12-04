@@ -23,3 +23,8 @@ export const resetPasswordSchema = z.object({
   token: z.string().trim().min(16, 'Token reset tidak valid'),
   password: z.string().min(6, 'Password minimal 6 karakter').max(128),
 });
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Kata sandi saat ini wajib diisi'),
+  newPassword: z.string().min(6, 'Kata sandi baru minimal 6 karakter').max(128),
+});

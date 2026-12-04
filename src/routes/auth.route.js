@@ -4,6 +4,7 @@ import { requireAuth } from '../middlewares/auth.js';
 import { createRateLimiter } from '../middlewares/rateLimit.js';
 import { validate } from '../middlewares/validate.js';
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   googleLoginSchema,
   loginSchema,
@@ -27,7 +28,9 @@ router.post('/register', authLimiter, validate(registerSchema), authController.r
 router.post('/login', authLimiter, validate(loginSchema), authController.login);
 router.post('/google', authLimiter, validate(googleLoginSchema), authController.googleLogin);
 router.post('/forgot-password', resetLimiter, validate(forgotPasswordSchema), authController.forgotPassword);
+router.get('/reset-password/verify', resetLimiter, authController.verifyResetToken);
 router.post('/reset-password', resetLimiter, validate(resetPasswordSchema), authController.resetPassword);
+router.post('/change-password', requireAuth, authLimiter, validate(changePasswordSchema), authController.changePassword);
 router.get('/me', requireAuth, authController.me);
 
 export default router;

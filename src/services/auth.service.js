@@ -140,6 +140,23 @@ export async function requestPasswordReset(email) {
   return { sent: true };
 }
 
+export async function verifyResetToken(token) {
+  if (!token || typeof token !== 'string' || token.trim().length < 16) {
+    throw err('Tautan reset kata sandi tidak valid.', 400);
+  }
+  const tokenHash = hashToken(token.trim());
+  const record = await prisma.passwordResetToken.findUnique({
+    where: { tokenHash },
+    include: { user: { select: { email: true } } },
+  });
+
+  if (!record || record.usedAt || record.expiresAt <= new Date()) {
+    throw err('Tautan reset kata sandi tidak valid atau sudah kedaluwarsa.', 400);
+  }
+
+  return { valid: true, email: record.user.email, expiresAt: record.expiresAt };
+}
+
 export async function resetPassword({ token, password }) {
   const tokenHash = hashToken(token);
   const record = await prisma.passwordResetToken.findUnique({
@@ -163,4 +180,20 @@ export async function resetPassword({ token, password }) {
   ]);
 
   return { reset: true };
+}
+
+export async function changePassword(userId, { currentPassword, newPassword }) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw err('User tidak ditemukan', 404);
+
+  const valid = await bcrypt.compare(currentPassword, user.password);
+  if (!valid) throw err('Kata sandi saat ini tidak sesuai.', 400);
+
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  await prisma.user.update({
+    where: { id: userId },
+    data: { password: passwordHash },
+  });
+
+  return { changed: true };
 }

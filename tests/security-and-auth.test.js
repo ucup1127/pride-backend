@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
@@ -31,6 +32,15 @@ test('auth validators normalize email to lowercase and validate password reset p
     resetPasswordSchema.safeParse({
       token: 'a1b2c3d4e5f6a1b2c3d4e5f6',
       password: 'newpassword123',
+    }).success,
+    true,
+  );
+
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: '', newPassword: '123' }).success, false);
+  assert.equal(
+    changePasswordSchema.safeParse({
+      currentPassword: 'oldpassword',
+      newPassword: 'newpassword123',
     }).success,
     true,
   );

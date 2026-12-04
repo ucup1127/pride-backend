@@ -38,9 +38,22 @@ export async function forgotPassword(req, res, next) {
   } catch (e) { next(e); }
 }
 
+export async function verifyResetToken(req, res, next) {
+  try {
+    return ok(res, await authService.verifyResetToken(req.query.token));
+  } catch (e) { next(e); }
+}
+
 export async function resetPassword(req, res, next) {
   try {
     await authService.resetPassword(req.body);
     return ok(res, { reset: true }, 'Kata sandi berhasil diperbarui. Silakan masuk.');
+  } catch (e) { next(e); }
+}
+
+export async function changePassword(req, res, next) {
+  try {
+    await authService.changePassword(req.user.sub, req.body);
+    return ok(res, { changed: true }, 'Kata sandi akun berhasil diperbarui.');
   } catch (e) { next(e); }
 }
