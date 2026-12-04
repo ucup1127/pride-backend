@@ -301,6 +301,7 @@ export async function listAdminOrders({ status, search, page, pageSize }) {
 
 export async function getAdminSummary() {
   const now = new Date();
+  const sixMonthsStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
   const [
     totalOrders,
     pendingOrders,
@@ -316,6 +317,7 @@ export async function getAdminSummary() {
     groupedStatuses,
     groupedPlans,
     paymentOptions,
+    recentWindowOrders,
   ] = await Promise.all([
     prisma.order.count(),
     prisma.order.count({ where: { status: 'pending' } }),
@@ -341,9 +343,35 @@ export async function getAdminSummary() {
       _sum: { amount: true },
     }),
     getPaymentOptions(),
+    prisma.order.findMany({
+      where: { createdAt: { gte: sixMonthsStart } },
+      select: { amount: true, status: true, createdAt: true },
+    }),
   ]);
   const grossRevenue = revenue._sum.amount || 0;
   const refundTotal = refunds._sum.refundAmount || 0;
+
+  const monthBuckets = [];
+  for (let offset = 5; offset >= 0; offset -= 1) {
+    const dt = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+    const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    const label = dt.toLocaleDateString('id-ID', { month: 'short' });
+    monthBuckets.push({ key, label, paidRevenue: 0, pendingAmount: 0, paidCount: 0, pendingCount: 0 });
+  }
+  const bucketMap = new Map(monthBuckets.map((b) => [b.key, b]));
+  for (const row of recentWindowOrders) {
+    const d = new Date(row.createdAt);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const bucket = bucketMap.get(key);
+    if (!bucket) continue;
+    if (row.status === 'paid') {
+      bucket.paidRevenue += row.amount || 0;
+      bucket.paidCount += 1;
+    } else if (PENDING_STATUSES.includes(row.status)) {
+      bucket.pendingAmount += row.amount || 0;
+      bucket.pendingCount += 1;
+    }
+  }
 
   return {
     totalOrders,
@@ -360,6 +388,7 @@ export async function getAdminSummary() {
     netRevenue: grossRevenue - refundTotal,
     paymentConfigured: paymentOptions.length > 0,
     activePaymentMethods: paymentOptions.map((item) => item.method),
+    monthlySeries: monthBuckets,
     statusCounts: Object.fromEntries(
       groupedStatuses.map((item) => [item.status, item._count._all]),
     ),

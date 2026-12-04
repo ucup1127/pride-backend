@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as authController from '../controllers/auth.controller.js';
+import adminAuthRoute from './admin-auth.route.js';
 import { requireAuth } from '../middlewares/auth.js';
 import { createRateLimiter } from '../middlewares/rateLimit.js';
 import { validate } from '../middlewares/validate.js';
@@ -32,5 +33,6 @@ router.get('/reset-password/verify', resetLimiter, authController.verifyResetTok
 router.post('/reset-password', resetLimiter, validate(resetPasswordSchema), authController.resetPassword);
 router.post('/change-password', requireAuth, authLimiter, validate(changePasswordSchema), authController.changePassword);
 router.get('/me', requireAuth, authController.me);
+router.use('/admin', adminAuthRoute);
 
 export default router;

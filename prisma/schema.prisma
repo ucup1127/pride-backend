@@ -14,11 +14,32 @@ model User {
   password            String
   name                String?
   role                String               @default("user")
+  adminTokenVersion   Int                  @default(0)
+  adminFailedAttempts Int                  @default(0)
+  adminLockedUntil    DateTime?
+  adminTotpSecret     String?
+  adminTotpEnabled    Boolean              @default(false)
   orders              Order[]
   undangan            Undangan[]
   passwordResetTokens PasswordResetToken[]
+  adminAuditLogs      AdminAuditLog[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
+}
+
+model AdminAuditLog {
+  id        String   @id @default(cuid())
+  adminId   String?
+  admin     User?    @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  action    String
+  targetId  String?
+  ipAddress String?
+  userAgent String?
+  detail    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([adminId, createdAt])
 }
 
 model PasswordResetToken {

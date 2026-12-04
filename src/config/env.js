@@ -10,6 +10,8 @@ const schema = z.object({
   DATABASE_URL: z.string().url(),
   JWT_SECRET: z.string().min(16),
   JWT_EXPIRES_IN: z.string().default('7d'),
+  ADMIN_JWT_EXPIRES_IN: z.string().default('4h'),
+  ADMIN_SECURITY_CODE: z.string().optional().default(''),
   GOOGLE_CLIENT_ID: z.string().optional().default(''),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   APP_URL: z.string().optional().default(''),

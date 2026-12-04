@@ -1,4 +1,5 @@
 import * as paymentService from '../services/payment.service.js';
+import * as auditService from '../services/audit.service.js';
 import { created, ok } from '../utils/response.js';
 
 function parsePagination(query) {
@@ -104,7 +105,15 @@ export async function getAdminSummary(_req, res, next) {
 
 export async function approveOrder(req, res, next) {
   try {
-    return ok(res, await paymentService.approveOrder(req.params.id, req.user.sub), 'Pembayaran disetujui; paket diaktifkan');
+    const result = await paymentService.approveOrder(req.params.id, req.user.sub);
+    await auditService.recordAdminAudit({
+      adminId: req.user.sub,
+      action: 'ORDER_APPROVED',
+      targetId: req.params.id,
+      req,
+      detail: `Paket ${result.plan} disetujui`,
+    });
+    return ok(res, result, 'Pembayaran disetujui; paket diaktifkan');
   } catch (error) {
     next(error);
   }
@@ -112,7 +121,15 @@ export async function approveOrder(req, res, next) {
 
 export async function rejectOrder(req, res, next) {
   try {
-    return ok(res, await paymentService.rejectOrder(req.params.id, req.user.sub, req.body), 'Pesanan ditolak');
+    const result = await paymentService.rejectOrder(req.params.id, req.user.sub, req.body);
+    await auditService.recordAdminAudit({
+      adminId: req.user.sub,
+      action: 'ORDER_REJECTED',
+      targetId: req.params.id,
+      req,
+      detail: req.body.note,
+    });
+    return ok(res, result, 'Pesanan ditolak');
   } catch (error) {
     next(error);
   }
@@ -120,7 +137,15 @@ export async function rejectOrder(req, res, next) {
 
 export async function refundOrder(req, res, next) {
   try {
-    return ok(res, await paymentService.refundOrder(req.params.id, req.user.sub, req.body), 'Refund dicatat');
+    const result = await paymentService.refundOrder(req.params.id, req.user.sub, req.body);
+    await auditService.recordAdminAudit({
+      adminId: req.user.sub,
+      action: 'ORDER_REFUNDED',
+      targetId: req.params.id,
+      req,
+      detail: `Refund ${req.body.refundAmount}, biaya ${req.body.adminFee}`,
+    });
+    return ok(res, result, 'Refund dicatat');
   } catch (error) {
     next(error);
   }
@@ -136,7 +161,15 @@ export async function listAdminUsers(req, res, next) {
 
 export async function updateAdminUserRole(req, res, next) {
   try {
-    return ok(res, await paymentService.updateAdminUserRole(req.params.id, req.user.sub, req.body.role), 'Role pengguna diperbarui');
+    const result = await paymentService.updateAdminUserRole(req.params.id, req.user.sub, req.body.role);
+    await auditService.recordAdminAudit({
+      adminId: req.user.sub,
+      action: 'USER_ROLE_UPDATED',
+      targetId: req.params.id,
+      req,
+      detail: `Role diubah ke ${req.body.role}`,
+    });
+    return ok(res, result, 'Role pengguna diperbarui');
   } catch (error) {
     next(error);
   }
@@ -167,7 +200,15 @@ export async function getAdminPaymentSettings(_req, res, next) {
 
 export async function updateAdminPaymentSettings(req, res, next) {
   try {
-    return ok(res, await paymentService.updateAdminPaymentSettings(req.user.sub, req.body), 'Pengaturan pembayaran disimpan');
+    const result = await paymentService.updateAdminPaymentSettings(req.user.sub, req.body);
+    await auditService.recordAdminAudit({
+      adminId: req.user.sub,
+      action: 'PAYMENT_SETTINGS_UPDATED',
+      targetId: 'default',
+      req,
+      detail: `Bank: ${req.body.bankEnabled ? 'ON' : 'OFF'}, QRIS: ${req.body.qrisEnabled ? 'ON' : 'OFF'}`,
+    });
+    return ok(res, result, 'Pengaturan pembayaran disimpan');
   } catch (error) {
     next(error);
   }
@@ -175,7 +216,15 @@ export async function updateAdminPaymentSettings(req, res, next) {
 
 export async function createAdminResetLink(req, res, next) {
   try {
-    return ok(res, await paymentService.createAdminResetLink(req.params.id), 'Tautan reset kata sandi dibuat');
+    const result = await paymentService.createAdminResetLink(req.params.id);
+    await auditService.recordAdminAudit({
+      adminId: req.user.sub,
+      action: 'ADMIN_RESET_LINK_CREATED',
+      targetId: req.params.id,
+      req,
+      detail: `Tautan reset dibuat untuk ${result.email}`,
+    });
+    return ok(res, result, 'Tautan reset kata sandi dibuat');
   } catch (error) {
     next(error);
   }
@@ -183,11 +232,23 @@ export async function createAdminResetLink(req, res, next) {
 
 export async function assignAdminUserPackage(req, res, next) {
   try {
-    return ok(
-      res,
-      await paymentService.assignAdminUserPackage(req.params.id, req.user.sub, req.body.plan),
-      'Paket pengguna diperbarui',
-    );
+    const result = await paymentService.assignAdminUserPackage(req.params.id, req.user.sub, req.body.plan);
+    await auditService.recordAdminAudit({
+      adminId: req.user.sub,
+      action: 'USER_PACKAGE_ASSIGNED',
+      targetId: req.params.id,
+      req,
+      detail: `Paket diatur ke ${req.body.plan}`,
+    });
+    return ok(res, result, 'Paket pengguna diperbarui');
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listAuditLogs(req, res, next) {
+  try {
+    return ok(res, await auditService.listAdminAuditLogs(parsePagination(req.query)));
   } catch (error) {
     next(error);
   }
