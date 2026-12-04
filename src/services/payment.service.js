@@ -7,29 +7,94 @@ import { sendWhatsappMessage } from './whatsapp.service.js';
 const error = (message, status) => Object.assign(new Error(message), { status });
 const PENDING_STATUSES = ['pending', 'review', 'underpaid', 'overpaid'];
 
-function paymentInstructions(method) {
-  if (method === 'bank_transfer') {
-    return {
-      method,
-      provider: env.PAYMENT_BANK_NAME,
-      accountNumber: env.PAYMENT_BANK_ACCOUNT_NUMBER,
-      accountHolder: env.PAYMENT_BANK_ACCOUNT_HOLDER,
-      isPlaceholder: env.PAYMENT_BANK_ACCOUNT_NUMBER === '0000000000',
-    };
-  }
+function envFallbackConfig() {
+  const bankValid = Boolean(
+    env.PAYMENT_BANK_NAME
+    && env.PAYMENT_BANK_ACCOUNT_NUMBER
+    && env.PAYMENT_BANK_ACCOUNT_NUMBER !== '0000000000'
+    && env.PAYMENT_BANK_ACCOUNT_HOLDER,
+  );
+  const qrisValid = Boolean(env.PAYMENT_QRIS_IMAGE_URL);
+  const ewalletValid = Boolean(
+    env.PAYMENT_EWALLET_NAME
+    && env.PAYMENT_EWALLET_NUMBER
+    && env.PAYMENT_EWALLET_ACCOUNT_HOLDER,
+  );
 
   return {
-    method,
-    provider: env.PAYMENT_EWALLET_NAME,
-    accountNumber: env.PAYMENT_EWALLET_NUMBER,
-    accountHolder: env.PAYMENT_EWALLET_ACCOUNT_HOLDER,
+    id: 'default',
+    bankEnabled: bankValid,
+    bankName: env.PAYMENT_BANK_NAME || '',
+    bankAccountNumber: env.PAYMENT_BANK_ACCOUNT_NUMBER || '',
+    bankAccountHolder: env.PAYMENT_BANK_ACCOUNT_HOLDER || '',
+    qrisEnabled: qrisValid,
+    qrisLabel: env.PAYMENT_QRIS_LABEL || 'QRIS',
+    qrisMerchantName: env.PAYMENT_QRIS_MERCHANT_NAME || '',
+    qrisImageUrl: env.PAYMENT_QRIS_IMAGE_URL || '',
+    ewalletEnabled: ewalletValid,
+    ewalletName: env.PAYMENT_EWALLET_NAME || '',
+    ewalletNumber: env.PAYMENT_EWALLET_NUMBER || '',
+    ewalletAccountHolder: env.PAYMENT_EWALLET_ACCOUNT_HOLDER || '',
+    updatedBy: null,
+    updatedAt: null,
+    source: 'env',
   };
 }
 
-export function getPaymentOptions() {
+async function resolvePaymentConfig() {
+  const stored = await prisma.paymentSetting.findUnique({ where: { id: 'default' } });
+  if (stored) {
+    return { ...stored, source: 'database' };
+  }
+  return envFallbackConfig();
+}
+
+function formatInstruction(method, cfg) {
+  if (method === 'bank_transfer') {
+    if (!cfg.bankEnabled || !cfg.bankName || !cfg.bankAccountNumber || !cfg.bankAccountHolder) {
+      return null;
+    }
+    return {
+      method: 'bank_transfer',
+      provider: cfg.bankName,
+      accountNumber: cfg.bankAccountNumber,
+      accountHolder: cfg.bankAccountHolder,
+    };
+  }
+
+  if (method === 'qris') {
+    if (!cfg.qrisEnabled || !cfg.qrisImageUrl) {
+      return null;
+    }
+    return {
+      method: 'qris',
+      provider: cfg.qrisLabel || 'QRIS',
+      merchantName: cfg.qrisMerchantName || 'Pride Studio',
+      qrisImageUrl: cfg.qrisImageUrl,
+    };
+  }
+
+  if (method === 'ewallet') {
+    if (!cfg.ewalletEnabled || !cfg.ewalletName || !cfg.ewalletNumber || !cfg.ewalletAccountHolder) {
+      return null;
+    }
+    return {
+      method: 'ewallet',
+      provider: cfg.ewalletName,
+      accountNumber: cfg.ewalletNumber,
+      accountHolder: cfg.ewalletAccountHolder,
+    };
+  }
+
+  return null;
+}
+
+export async function getPaymentOptions() {
+  const cfg = await resolvePaymentConfig();
   return [
-    paymentInstructions('bank_transfer'),
-    paymentInstructions('ewallet'),
+    formatInstruction('bank_transfer', cfg),
+    formatInstruction('qris', cfg),
+    formatInstruction('ewallet', cfg),
   ].filter(Boolean);
 }
 
@@ -60,7 +125,11 @@ export async function createOrder(userId, { plan: planId, paymentMethod, phone }
   const plan = getPlan(planId);
   if (!plan) throw error('Paket tidak dikenal', 400);
 
-  const instructions = paymentInstructions(paymentMethod);
+  const cfg = await resolvePaymentConfig();
+  const instructions = formatInstruction(paymentMethod, cfg);
+  if (!instructions) {
+    throw error('Metode pembayaran yang dipilih belum diaktifkan atau belum dikonfigurasi oleh admin.', 400);
+  }
 
   const [activeOrder, unresolvedOrder] = await Promise.all([
     findActivePackageOrder(userId),
@@ -104,7 +173,7 @@ export async function submitTransfer(userId, orderId, details) {
   if (Number.isNaN(transferDate.getTime())) throw error('Tanggal transfer tidak valid', 400);
   if (transferDate > new Date()) throw error('Tanggal transfer tidak boleh di masa depan', 400);
   if (order.expiresAt && transferDate > order.expiresAt) {
-    throw error('Waktu transfer melewati batas 24 jam pesanan. Buat pesanan baru.', 400);
+    throw error('Waktu pembayaran melewati batas 24 jam pesanan. Buat pesanan baru.', 400);
   }
 
   const status = details.amount < order.amount
@@ -132,6 +201,7 @@ export async function getOrder(userId, orderId) {
   if (!order) throw error('Pesanan tidak ditemukan', 404);
   if (order.userId !== userId) throw error('Akses ditolak', 403);
 
+  const cfg = await resolvePaymentConfig();
   if (order.status === 'pending' && (!order.expiresAt || order.expiresAt <= new Date())) {
     const updated = await prisma.order.update({
       where: { id: order.id },
@@ -139,12 +209,12 @@ export async function getOrder(userId, orderId) {
     });
     return {
       order: publicOrder(updated),
-      instructions: paymentInstructions(updated.paymentMethod),
+      instructions: formatInstruction(updated.paymentMethod, cfg),
     };
   }
   return {
     order: publicOrder(order),
-    instructions: paymentInstructions(order.paymentMethod),
+    instructions: formatInstruction(order.paymentMethod, cfg),
   };
 }
 
@@ -175,6 +245,8 @@ export async function listAdminOrders({ status, search, page, pageSize }) {
     where.OR = [
       { id: { contains: search, mode: 'insensitive' } },
       { contactPhone: { contains: search, mode: 'insensitive' } },
+      { transferSenderName: { contains: search, mode: 'insensitive' } },
+      { transferReference: { contains: search, mode: 'insensitive' } },
       {
         user: {
           is: {
@@ -219,9 +291,13 @@ export async function getAdminSummary() {
     activePackages,
     refundedOrders,
     users,
+    totalInvitations,
+    publishedInvitations,
     revenue,
     refunds,
     groupedStatuses,
+    groupedPlans,
+    paymentOptions,
   ] = await Promise.all([
     prisma.order.count(),
     prisma.order.count({ where: { status: 'pending' } }),
@@ -235,9 +311,18 @@ export async function getAdminSummary() {
     }),
     prisma.order.count({ where: { status: 'refunded' } }),
     prisma.user.count(),
+    prisma.undangan.count(),
+    prisma.undangan.count({ where: { status: 'published' } }),
     prisma.order.aggregate({ where: { status: 'paid' }, _sum: { amount: true } }),
     prisma.order.aggregate({ where: { status: 'refunded' }, _sum: { refundAmount: true } }),
     prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.order.groupBy({
+      by: ['plan'],
+      where: { status: 'paid' },
+      _count: { _all: true },
+      _sum: { amount: true },
+    }),
+    getPaymentOptions(),
   ]);
   const grossRevenue = revenue._sum.amount || 0;
   const refundTotal = refunds._sum.refundAmount || 0;
@@ -250,12 +335,23 @@ export async function getAdminSummary() {
     activePackages,
     refundedOrders,
     users,
+    totalInvitations,
+    publishedInvitations,
     grossRevenue,
     refundTotal,
     netRevenue: grossRevenue - refundTotal,
+    paymentConfigured: paymentOptions.length > 0,
+    activePaymentMethods: paymentOptions.map((item) => item.method),
     statusCounts: Object.fromEntries(
       groupedStatuses.map((item) => [item.status, item._count._all]),
     ),
+    planBreakdown: groupedPlans
+      .filter((item) => Boolean(item.plan))
+      .map((item) => ({
+        plan: item.plan,
+        count: item._count._all,
+        revenue: item._sum.amount || 0,
+      })),
   };
 }
 
@@ -263,7 +359,7 @@ export async function approveOrder(orderId, adminId) {
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order) throw error('Pesanan tidak ditemukan', 404);
   if (order.status !== 'review' || order.transferAmount !== order.amount) {
-    throw error('Hanya transfer dengan nominal tepat yang dapat disetujui.', 409);
+    throw error('Hanya pembayaran dengan nominal tepat yang dapat disetujui.', 409);
   }
 
   const approval = await prisma.order.updateMany({
@@ -282,7 +378,35 @@ export async function approveOrder(orderId, adminId) {
   if (updated.contactPhone) {
     await sendWhatsappMessage(
       updated.contactPhone,
-      `Pembayaran Pride untuk paket ${getPlan(updated.plan).name} telah diverifikasi. Paket aktif. Buka dashboard: ${env.CORS_ORIGIN.replace(/\/+$/, '')}/dashboard`,
+      `Pembayaran Pride untuk paket ${getPlan(updated.plan).name} telah diverifikasi. Paket aktif. Buka dashboard: ${env.CORS_ORIGIN.split(',')[0].trim().replace(/\/+$/, '')}/dashboard`,
+    );
+  }
+  return publicOrder(updated);
+}
+
+export async function rejectOrder(orderId, adminId, { note }) {
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!order) throw error('Pesanan tidak ditemukan', 404);
+  if (!PENDING_STATUSES.includes(order.status)) {
+    throw error('Pesanan yang sudah selesai tidak dapat ditolak.', 409);
+  }
+
+  const rejection = await prisma.order.updateMany({
+    where: { id: orderId, status: order.status },
+    data: {
+      status: 'rejected',
+      reviewNote: note,
+      reviewedAt: new Date(),
+      reviewedBy: adminId,
+    },
+  });
+  if (rejection.count !== 1) throw error('Pesanan sudah diproses admin lain.', 409);
+  const updated = await prisma.order.findUnique({ where: { id: orderId } });
+
+  if (updated.contactPhone) {
+    await sendWhatsappMessage(
+      updated.contactPhone,
+      `Pembayaran Pride untuk pesanan ${updated.id} belum dapat diverifikasi. Catatan admin: ${note}`,
     );
   }
   return publicOrder(updated);
@@ -292,10 +416,10 @@ export async function refundOrder(orderId, adminId, { refundAmount, adminFee, no
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order) throw error('Pesanan tidak ditemukan', 404);
   if (!['review', 'underpaid', 'overpaid'].includes(order.status) || order.transferAmount === null) {
-    throw error('Refund hanya dapat dicatat untuk transfer yang sedang ditinjau.', 409);
+    throw error('Refund hanya dapat dicatat untuk pembayaran yang sedang ditinjau.', 409);
   }
   if (refundAmount + adminFee !== order.transferAmount) {
-    throw error('Nominal refund dan biaya admin harus sama dengan jumlah transfer yang diterima.', 400);
+    throw error('Nominal refund dan biaya admin harus sama dengan jumlah pembayaran yang diterima.', 400);
   }
 
   const refund = await prisma.order.updateMany({
@@ -325,3 +449,151 @@ export async function refundOrder(orderId, adminId, { refundAmount, adminFee, no
   return publicOrder(updated);
 }
 
+export async function listAdminUsers({ search, page, pageSize }) {
+  const where = search
+    ? {
+        OR: [
+          { name: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } },
+        ],
+      }
+    : {};
+
+  const now = new Date();
+  const [users, total] = await prisma.$transaction([
+    prisma.user.findMany({
+      where,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        createdAt: true,
+        _count: { select: { orders: true, undangan: true } },
+        orders: {
+          where: {
+            status: 'paid',
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
+          orderBy: { paidAt: 'desc' },
+          take: 1,
+          select: { id: true, plan: true, paidAt: true, expiresAt: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    prisma.user.count({ where }),
+  ]);
+
+  return {
+    users: users.map((user) => ({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      createdAt: user.createdAt,
+      orderCount: user._count.orders,
+      invitationCount: user._count.undangan,
+      activeOrder: user.orders[0] || null,
+    })),
+    total,
+    page,
+    pageSize,
+  };
+}
+
+export async function updateAdminUserRole(targetUserId, adminId, role) {
+  if (targetUserId === adminId) {
+    throw error('Tidak dapat mengubah role akun admin yang sedang Anda gunakan.', 400);
+  }
+  const existing = await prisma.user.findUnique({ where: { id: targetUserId } });
+  if (!existing) throw error('Pengguna tidak ditemukan', 404);
+
+  return prisma.user.update({
+    where: { id: targetUserId },
+    data: { role },
+    select: { id: true, name: true, email: true, role: true, createdAt: true },
+  });
+}
+
+export async function listAdminInvitations({ search, status, page, pageSize }) {
+  const where = {};
+  if (status && status !== 'all') where.status = status;
+  if (search) {
+    where.OR = [
+      { judul: { contains: search, mode: 'insensitive' } },
+      { slug: { contains: search, mode: 'insensitive' } },
+      { user: { is: { email: { contains: search, mode: 'insensitive' } } } },
+      { user: { is: { name: { contains: search, mode: 'insensitive' } } } },
+    ];
+  }
+
+  const [invitations, total] = await prisma.$transaction([
+    prisma.undangan.findMany({
+      where,
+      select: {
+        id: true,
+        judul: true,
+        slug: true,
+        status: true,
+        isPublic: true,
+        publishedAt: true,
+        createdAt: true,
+        user: { select: { id: true, name: true, email: true } },
+        template: { select: { id: true, name: true, category: true } },
+        _count: { select: { guests: true, rsvp: true, wishes: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    prisma.undangan.count({ where }),
+  ]);
+
+  return { invitations, total, page, pageSize };
+}
+
+export async function getAdminPaymentSettings() {
+  return resolvePaymentConfig();
+}
+
+export async function updateAdminPaymentSettings(adminId, data) {
+  const saved = await prisma.paymentSetting.upsert({
+    where: { id: 'default' },
+    update: {
+      bankEnabled: data.bankEnabled,
+      bankName: data.bankName,
+      bankAccountNumber: data.bankAccountNumber,
+      bankAccountHolder: data.bankAccountHolder,
+      qrisEnabled: data.qrisEnabled,
+      qrisLabel: data.qrisLabel || 'QRIS',
+      qrisMerchantName: data.qrisMerchantName,
+      qrisImageUrl: data.qrisImageUrl,
+      ewalletEnabled: data.ewalletEnabled,
+      ewalletName: data.ewalletName,
+      ewalletNumber: data.ewalletNumber,
+      ewalletAccountHolder: data.ewalletAccountHolder,
+      updatedBy: adminId,
+    },
+    create: {
+      id: 'default',
+      bankEnabled: data.bankEnabled,
+      bankName: data.bankName,
+      bankAccountNumber: data.bankAccountNumber,
+      bankAccountHolder: data.bankAccountHolder,
+      qrisEnabled: data.qrisEnabled,
+      qrisLabel: data.qrisLabel || 'QRIS',
+      qrisMerchantName: data.qrisMerchantName,
+      qrisImageUrl: data.qrisImageUrl,
+      ewalletEnabled: data.ewalletEnabled,
+      ewalletName: data.ewalletName,
+      ewalletNumber: data.ewalletNumber,
+      ewalletAccountHolder: data.ewalletAccountHolder,
+      updatedBy: adminId,
+    },
+  });
+
+  return { ...saved, source: 'database' };
+}

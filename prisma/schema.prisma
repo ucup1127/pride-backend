@@ -133,3 +133,21 @@ model Wish {
   ucapan     String
   createdAt  DateTime @default(now())
 }
+
+model PaymentSetting {
+  id                   String   @id @default("default")
+  bankEnabled          Boolean  @default(false)
+  bankName             String   @default("")
+  bankAccountNumber    String   @default("")
+  bankAccountHolder    String   @default("")
+  qrisEnabled          Boolean  @default(false)
+  qrisLabel            String   @default("QRIS")
+  qrisMerchantName     String   @default("")
+  qrisImageUrl         String   @default("")
+  ewalletEnabled       Boolean  @default(false)
+  ewalletName          String   @default("")
+  ewalletNumber        String   @default("")
+  ewalletAccountHolder String   @default("")
+  updatedBy            String?
+  updatedAt            DateTime @updatedAt
+}

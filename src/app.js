@@ -7,6 +7,11 @@ import routes from './routes/index.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { notFound } from './middlewares/notFound.js';
 
+const allowedOrigins = env.CORS_ORIGIN
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean);
+
 const app = express();
 app.use(helmet());
 app.use(cors({
@@ -14,14 +19,14 @@ app.use(cors({
     const isLocalDevelopmentOrigin =
       env.NODE_ENV !== 'production'
       && /^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin || '');
-    if (!origin || origin === env.CORS_ORIGIN || isLocalDevelopmentOrigin) {
+    if (!origin || allowedOrigins.includes(origin) || isLocalDevelopmentOrigin) {
       return callback(null, true);
     }
     return callback(new Error(`Origin ${origin} tidak diizinkan oleh CORS.`));
   },
   credentials: true,
 }));
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '5mb' }));
 app.use(morgan('dev'));
 app.use('/api', routes);
 app.use(notFound);
