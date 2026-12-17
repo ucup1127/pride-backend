@@ -117,20 +117,34 @@ export async function adminLogin({ email, password, securityCode = '', totpCode 
     }
   }
 
-  const updated = await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      adminFailedAttempts: 0,
-      adminLockedUntil: null,
-    },
-  });
-
-  await recordAdminAudit({
-    adminId: updated.id,
+  const needsReset = (user.adminFailedAttempts || 0) > 0 || user.adminLockedUntil !== null;
+  const auditPromise = recordAdminAudit({
+    adminId: user.id,
     action: 'ADMIN_LOGIN_SUCCESS',
     req,
-    detail: updated.adminTotpEnabled ? 'Login admin dengan 2FA TOTP' : 'Login admin terverifikasi',
+    detail: user.adminTotpEnabled ? 'Login admin dengan 2FA TOTP' : 'Login admin terverifikasi',
   });
+
+  const [updated] = needsReset
+    ? await Promise.all([
+        prisma.user.update({
+          where: { id: user.id },
+          data: {
+            adminFailedAttempts: 0,
+            adminLockedUntil: null,
+          },
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            role: true,
+            adminTokenVersion: true,
+            adminTotpEnabled: true,
+          },
+        }),
+        auditPromise,
+      ])
+    : [user, await auditPromise];
 
   return signAdminSession(updated);
 }

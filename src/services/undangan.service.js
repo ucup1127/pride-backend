@@ -11,8 +11,26 @@ async function activeOrderForUser(userId) {
   return order;
 }
 
-export const list = (userId) =>
-  prisma.undangan.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } });
+export const list = (userId, { summary = false } = {}) =>
+  prisma.undangan.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'desc' },
+    ...(summary
+      ? {
+          select: {
+            id: true,
+            judul: true,
+            templateId: true,
+            slug: true,
+            orderId: true,
+            isPublic: true,
+            status: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        }
+      : {}),
+  });
 
 export async function detail(id, userId) {
   const item = await prisma.undangan.findUnique({ where: { id } });

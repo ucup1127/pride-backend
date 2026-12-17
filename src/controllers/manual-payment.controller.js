@@ -85,9 +85,11 @@ export async function listAdminOrders(req, res, next) {
       throw Object.assign(new Error('Filter status tidak valid.'), { status: 400 });
     }
     const pagination = parsePagination(req.query);
+    const light = req.query.light === '1' || req.query.light === 'true';
 
     return ok(res, await paymentService.listAdminOrders({
       status,
+      light,
       ...pagination,
     }));
   } catch (error) {

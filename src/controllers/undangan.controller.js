@@ -3,7 +3,10 @@ import { prisma } from '../config/database.js';
 import { ok, created } from '../utils/response.js';
 
 export async function list(req, res, next) {
-  try { return ok(res, await undanganService.list(req.user.sub)); } catch (e) { next(e); }
+  try {
+    const summary = req.query.summary === '1' || req.query.summary === 'true';
+    return ok(res, await undanganService.list(req.user.sub, { summary }));
+  } catch (e) { next(e); }
 }
 export async function detail(req, res, next) {
   try { return ok(res, await undanganService.detail(req.params.id, req.user.sub)); } catch (e) { next(e); }

@@ -49,6 +49,7 @@ export async function requireAdmin(req, res, next) {
         adminTokenVersion: true,
         adminLockedUntil: true,
         adminTotpEnabled: true,
+        createdAt: true,
       },
     });
 
@@ -64,10 +65,12 @@ export async function requireAdmin(req, res, next) {
 
     req.user = {
       sub: user.id,
+      id: user.id,
       email: user.email,
       name: user.name,
       role: user.role,
-      totpEnabled: user.adminTotpEnabled,
+      totpEnabled: Boolean(user.adminTotpEnabled),
+      createdAt: user.createdAt,
     };
     return next();
   } catch (error) {

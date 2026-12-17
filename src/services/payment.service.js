@@ -257,7 +257,7 @@ export async function getAccess(userId) {
   };
 }
 
-export async function listAdminOrders({ status, search, page, pageSize }) {
+export async function listAdminOrders({ status, search, page, pageSize, light = false }) {
   const where = status && status !== 'all' ? { status } : {};
   if (search) {
     where.OR = [
@@ -278,10 +278,36 @@ export async function listAdminOrders({ status, search, page, pageSize }) {
     ];
   }
 
+  const orderSelect = light
+    ? {
+        id: true,
+        plan: true,
+        amount: true,
+        paymentMethod: true,
+        contactPhone: true,
+        status: true,
+        expiresAt: true,
+        transferAmount: true,
+        transferSenderName: true,
+        transferReference: true,
+        transferDate: true,
+        refundAmount: true,
+        adminFee: true,
+        reviewNote: true,
+        paidAt: true,
+        reviewedAt: true,
+        reviewedBy: true,
+        createdAt: true,
+        user: { select: { id: true, name: true, email: true } },
+      }
+    : undefined;
+
   const [orders, total] = await prisma.$transaction([
     prisma.order.findMany({
       where,
-      include: { user: { select: { id: true, name: true, email: true } } },
+      ...(orderSelect
+        ? { select: orderSelect }
+        : { include: { user: { select: { id: true, name: true, email: true } } } }),
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * pageSize,
       take: pageSize,
@@ -303,37 +329,25 @@ export async function getAdminSummary() {
   const now = new Date();
   const sixMonthsStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
   const [
-    totalOrders,
-    pendingOrders,
-    pendingReviews,
-    paidOrders,
     activePackages,
-    refundedOrders,
     users,
     totalInvitations,
     publishedInvitations,
-    revenue,
     refunds,
     groupedStatuses,
     groupedPlans,
     paymentOptions,
     recentWindowOrders,
   ] = await Promise.all([
-    prisma.order.count(),
-    prisma.order.count({ where: { status: 'pending' } }),
-    prisma.order.count({ where: { status: { in: ['review', 'underpaid', 'overpaid'] } } }),
-    prisma.order.count({ where: { status: 'paid' } }),
     prisma.order.count({
       where: {
         status: 'paid',
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
     }),
-    prisma.order.count({ where: { status: 'refunded' } }),
     prisma.user.count(),
     prisma.undangan.count(),
     prisma.undangan.count({ where: { status: 'published' } }),
-    prisma.order.aggregate({ where: { status: 'paid' }, _sum: { amount: true } }),
     prisma.order.aggregate({ where: { status: 'refunded' }, _sum: { refundAmount: true } }),
     prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
     prisma.order.groupBy({
@@ -348,7 +362,16 @@ export async function getAdminSummary() {
       select: { amount: true, status: true, createdAt: true },
     }),
   ]);
-  const grossRevenue = revenue._sum.amount || 0;
+
+  const statusCounts = Object.fromEntries(
+    groupedStatuses.map((item) => [item.status, item._count._all]),
+  );
+  const totalOrders = groupedStatuses.reduce((sum, item) => sum + item._count._all, 0);
+  const pendingOrders = statusCounts.pending || 0;
+  const pendingReviews = (statusCounts.review || 0) + (statusCounts.underpaid || 0) + (statusCounts.overpaid || 0);
+  const paidOrders = statusCounts.paid || 0;
+  const refundedOrders = statusCounts.refunded || 0;
+  const grossRevenue = groupedPlans.reduce((sum, item) => sum + (item._sum.amount || 0), 0);
   const refundTotal = refunds._sum.refundAmount || 0;
 
   const monthBuckets = [];
@@ -389,9 +412,7 @@ export async function getAdminSummary() {
     paymentConfigured: paymentOptions.length > 0,
     activePaymentMethods: paymentOptions.map((item) => item.method),
     monthlySeries: monthBuckets,
-    statusCounts: Object.fromEntries(
-      groupedStatuses.map((item) => [item.status, item._count._all]),
-    ),
+    statusCounts,
     planBreakdown: groupedPlans
       .filter((item) => Boolean(item.plan))
       .map((item) => ({

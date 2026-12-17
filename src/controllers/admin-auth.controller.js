@@ -16,7 +16,9 @@ export async function login(req, res, next) {
 
 export async function session(req, res, next) {
   try {
-    return ok(res, await adminAuthService.getAdminSession(req.user.sub));
+    // requireAdmin sudah memverifikasi dan memuat profil admin terbaru dari DB
+    const { id, email, name, role, totpEnabled, createdAt } = req.user;
+    return ok(res, { id, email, name, role, totpEnabled: Boolean(totpEnabled), createdAt });
   } catch (error) {
     next(error);
   }

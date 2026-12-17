@@ -46,7 +46,10 @@ export async function register({ email, password, name }) {
 
 export async function login({ email, password }) {
   const normalizedEmail = email.trim().toLowerCase();
-  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+  const user = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+    select: { id: true, email: true, name: true, role: true, password: true },
+  });
   if (!user) throw err('Email atau password salah', 401);
 
   const valid = await bcrypt.compare(password, user.password);
@@ -75,6 +78,14 @@ export async function googleLogin(credential) {
   }
 
   const email = profile.email.toLowerCase();
+  const existing = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true, email: true, name: true, role: true },
+  });
+  if (existing) {
+    return createSession(existing);
+  }
+
   const password = await bcrypt.hash(randomBytes(32).toString('hex'), 10);
   const user = await prisma.user.upsert({
     where: { email },
