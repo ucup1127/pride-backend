@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 const CATEGORY_COUNTS = {
-  'Pernikahan': 12,
+  'Pernikahan': 13,
   'Ulang tahun': 10,
   'Wisuda': 10,
   'Sempro/Semhas': 10,
@@ -14,6 +14,7 @@ const CATEGORY_COUNTS = {
 };
 
 const seeds = [
+  { id: 'kencana', name: 'Kencana', style: 'Royal Olive', category: 'Pernikahan', tag: 'Populer', event: 'THE WEDDING OF', names: 'Andhang & Athy', date: '31 · 05 · 2026', bg: '#7F6000', fg: '#FFFFFF' },
   { id: 'aurelia', name: 'Aurelia', style: 'Klasik', category: 'Pernikahan', tag: 'Populer', event: 'THE WEDDING OF', names: 'Nadia & Raka', date: '12 · 12 · 2026', bg: '#EFE6D3', fg: '#4A3A1E' },
   { id: 'verdant', name: 'Verdant', style: 'Botanikal', category: 'Pernikahan', tag: 'Baru', event: 'THE WEDDING OF', names: 'Salsa & Bima', date: '20 · 02 · 2027', bg: '#DDE3D3', fg: '#2F3B2A' },
   { id: 'noir', name: 'Noir', style: 'Modern', category: 'Pernikahan', tag: 'Populer', event: 'THE WEDDING OF', names: 'Tari & Dimas', date: '03 · 04 · 2027', bg: '#2A2926', fg: '#E8DCC0' },
